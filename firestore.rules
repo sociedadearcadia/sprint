@@ -840,7 +840,7 @@ service cloud.firestore {
         && exists(hgDoc('hgCodigos', hgSes().cod))));
     }
     function hgPid() { return hgOn() ? request.auth.uid : hgSes().pid; }
-    function hgNome() { return get(hgDoc('hgPessoas', hgSes().pid)).data.nome; }
+    function hgNome() { return get(hgDoc('hgPessoas', hgPid())).data.nome; }
     function hgData(k) { return get(hgDoc('hgConfig', 'datas')).data.get(k, 0); }
     // a atividade já abriu (k) e ainda não fechou (f; '' = sem prazo)
     function hgAberto(k, f) {
