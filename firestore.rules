@@ -834,12 +834,14 @@ service cloud.firestore {
     }
     function hgOn() { return hgOnlineMembro() && exists(hgDoc('hgPessoas', request.auth.uid)); }
     function hg() {
-      return request.auth != null && (hgOn() || (
+      // presencial primeiro: assim o presencial não gasta leituras com a turma online
+      // (o Firestore limita quantos documentos as regras podem ler por envio)
+      return request.auth != null && ((
         exists(hgDoc('hgSessoes', request.auth.uid))
         && exists(hgDoc('hgChave', hgSes().senha))
-        && exists(hgDoc('hgCodigos', hgSes().cod))));
+        && exists(hgDoc('hgCodigos', hgSes().cod))) || hgOn());
     }
-    function hgPid() { return hgOn() ? request.auth.uid : hgSes().pid; }
+    function hgPid() { return exists(hgDoc('hgSessoes', request.auth.uid)) ? hgSes().pid : request.auth.uid; }
     function hgNome() { return get(hgDoc('hgPessoas', hgPid())).data.nome; }
     function hgData(k) { return get(hgDoc('hgConfig', 'datas')).data.get(k, 0); }
     // a atividade já abriu (k) e ainda não fechou (f; '' = sem prazo)
