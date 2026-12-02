@@ -241,11 +241,13 @@ service cloud.firestore {
         && str(request.resource.data.mes, 0, 40)
         && str(request.resource.data.capa, 0, 400000);
       allow delete: if isAdmin();
-      // Porcentagem de cada integrante (um documento por nome)
+      // Porcentagem de cada integrante (um documento por nome).
+      // fim (opcional): 'abandonei' ou 'nao-conclui'; vale para o livro atual e para os meses anteriores (Estante)
       match /progresso/{nome} {
         allow read: if membro() || isAdmin();
         allow create, update: if (membro() || isAdmin())
-          && request.resource.data.keys().hasOnly(['nome','pct','em'])
+          && request.resource.data.keys().hasOnly(['nome','pct','em','fim'])
+          && request.resource.data.get('fim', 'abandonei') in ['abandonei','nao-conclui']
           && str(request.resource.data.nome, 1, 30)
           && request.resource.data.pct is int
           && request.resource.data.pct >= 0 && request.resource.data.pct <= 100
