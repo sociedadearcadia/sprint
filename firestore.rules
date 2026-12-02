@@ -175,25 +175,52 @@ service cloud.firestore {
     }
     // Lista de espera (site do clube): qualquer pessoa envia; administração e conselho leem; só a administração apaga
     match /interessadas/{id} {
+      // turma online: cadastro curto (sem nascimento, ritmo, clube...); presencial continua completo
       allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly(['nome','nascimento','whatsapp','instagram','modalidade','cidade','ritmo','generos','favoritos','clube','expectativas','origem','consentimento','criadoEm'])
+        && request.resource.data.keys().hasOnly(['nome','nascimento','whatsapp','instagram','modalidade','cidade','ritmo','generos','favoritos','clube','expectativas','origem','via','consentimento','criadoEm'])
         && request.resource.data.get('modalidade', 'presencial') in ['presencial', 'online']
+        && (request.resource.data.get('modalidade', 'presencial') == 'online'
+            || (str(request.resource.data.get('nascimento', ''), 10, 10)
+                && str(request.resource.data.get('ritmo', ''), 1, 40)
+                && str(request.resource.data.get('clube', ''), 1, 40)))
         && str(request.resource.data.nome, 3, 120)
-        && str(request.resource.data.nascimento, 10, 10)
+        && str(request.resource.data.get('nascimento', ''), 0, 10)
         && str(request.resource.data.whatsapp, 10, 20)
-        && str(request.resource.data.instagram, 0, 60)
+        && str(request.resource.data.get('instagram', ''), 0, 60)
         && str(request.resource.data.cidade, 1, 80)
-        && str(request.resource.data.ritmo, 1, 40)
+        && str(request.resource.data.get('ritmo', ''), 0, 40)
         && request.resource.data.generos is list && request.resource.data.generos.size() <= 12
-        && str(request.resource.data.favoritos, 0, 1000)
-        && str(request.resource.data.clube, 1, 40)
-        && str(request.resource.data.expectativas, 0, 1500)
+        && str(request.resource.data.get('favoritos', ''), 0, 1000)
+        && str(request.resource.data.get('clube', ''), 0, 40)
+        && str(request.resource.data.get('expectativas', ''), 0, 1500)
         && str(request.resource.data.origem, 1, 60)
+        && str(request.resource.data.get('via', ''), 0, 40)
         && request.resource.data.consentimento == true
         && request.resource.data.criadoEm == request.time;
       allow read: if gestao();
       allow delete: if isAdmin();
       allow update: if false;
+    }
+    // Visitas da lista de espera (um documento por dia: lista-AAAA-MM-DD); cada visita soma 1. Administração e conselho leem.
+    match /visitas/{dia} {
+      function vk() { return ['total', 'online', 'anuncio']; }
+      function mais1ou0(k) {
+        return request.resource.data.get(k, 0) is int
+          && (request.resource.data.get(k, 0) == resource.data.get(k, 0)
+              || request.resource.data.get(k, 0) == resource.data.get(k, 0) + 1);
+      }
+      allow read: if gestao();
+      allow create: if request.auth != null
+        && dia.matches('lista-[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.keys().hasOnly(vk())
+        && request.resource.data.get('total', 0) == 1
+        && request.resource.data.get('online', 0) in [0, 1]
+        && request.resource.data.get('anuncio', 0) in [0, 1];
+      allow update: if request.auth != null
+        && request.resource.data.keys().hasOnly(vk())
+        && request.resource.data.get('total', 0) == resource.data.get('total', 0) + 1
+        && mais1ou0('online') && mais1ou0('anuncio');
+      allow delete: if isAdmin();
     }
     // Atualização de leitura: livro do mês (só a administração cria/corrige; todas veem)
     match /leituras/{livro} {
