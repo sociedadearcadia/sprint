@@ -362,6 +362,20 @@ service cloud.firestore {
         && request.resource.data.itens is list
         && request.resource.data.itens.size() <= 1000;
     }
+    // Leitura atual mostrada na página inicial (publicada em /leitura/admin). Qualquer pessoa lê; só a gestão grava.
+    match /publico/leituraAtual {
+      allow read: if true;
+      allow write: if gestao()
+        && request.resource.data.keys().hasOnly(['titulo','autor','mes','capa','detalhes','sinopse','autoraTexto','autoraFoto','em'])
+        && str(request.resource.data.titulo, 1, 120)
+        && str(request.resource.data.autor, 0, 120)
+        && str(request.resource.data.mes, 0, 40)
+        && str(request.resource.data.capa, 0, 420000)
+        && request.resource.data.detalhes is list && request.resource.data.detalhes.size() <= 6
+        && str(request.resource.data.sinopse, 0, 900)
+        && str(request.resource.data.autoraTexto, 0, 500)
+        && str(request.resource.data.autoraFoto, 0, 60000);
+    }
     // Ideias de encontros (oficinas e encontros extras): integrantes enviam; só a administração aprova
     match /ideias/{id} {
       // cada aparelho vê só as próprias ideias; a administração vê tudo
