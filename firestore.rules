@@ -878,7 +878,7 @@ service cloud.firestore {
     // a atividade já abriu (k) e ainda não fechou (f; '' = sem prazo)
     function hgAberto(k, f) {
       return request.time.toMillis() >= hgData(k)
-        && (f == '' || request.time.toMillis() <= hgData(f));
+        && (f == '' || hgData(f) == 0 || request.time.toMillis() <= hgData(f));
     }
     function hgCasa(c) { return c in ['grifinoria', 'sonserina', 'corvinal', 'lufalufa']; }
     function hgPersonagem(p) { return p in ['harry', 'hermione', 'rony', 'draco', 'neville', 'hagrid', 'snape', 'dumbledore',
@@ -890,7 +890,7 @@ service cloud.firestore {
     }
     function hgRodadaAberta(r, f) {
       return hgAberto(r, f)
-        || (hgLeuAte(r) && (f == '' || request.time.toMillis() <= hgData(f)));
+        || (hgLeuAte(r) && (f == '' || hgData(f) == 0 || request.time.toMillis() <= hgData(f)));
     }
 
     // Senha do Salão: ID = SHA-256 da senha. Só a administração cria e troca.
@@ -1122,8 +1122,6 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     // ----- Mistérios: cada resposta vale uma vez só (sem trocar depois) + porcentagem anônima de acertos -----
-    function hgEstDoc(id) { return hgDoc('hgEstat', id); }
-    function hgEstN(id) { return exists(hgEstDoc(id)) ? get(hgEstDoc(id)).data.n : 0; }
     match /hgRespostas/{id} {
       allow read: if isAdmin() || (hg() && resource.data.pid == hgPid());
       allow create: if hg()
@@ -1136,8 +1134,7 @@ service cloud.firestore {
         && request.resource.data.k is int && request.resource.data.k >= 0 && request.resource.data.k <= 3
         && hgRodadaAberta(request.resource.data.rodada, 'misteriosFim')
         && request.resource.data.certa == (get(hgDoc('hgQuiz', request.resource.data.rodada)).data.perguntas[request.resource.data.i].c == request.resource.data.k)
-        && request.resource.data.em is int
-        && getAfter(hgEstDoc(request.resource.data.rodada + '_' + string(request.resource.data.i))).data.n == hgEstN(request.resource.data.rodada + '_' + string(request.resource.data.i)) + 1;
+        && request.resource.data.em is int;
       allow update: if false;
       allow delete: if isAdmin();
     }
@@ -1173,7 +1170,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['nome', 'r', 'uid', 'em'])
           && request.resource.data.nome == hgNome()
           && request.resource.data.r is list
-          && request.resource.data.r.size() == get(/databases/$(database)/documents/hgQuestionario/$(q)).data.perguntas.size()
+          && request.resource.data.r.size() >= 1 && request.resource.data.r.size() <= 40
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.em == request.time;
         allow update: if false;
