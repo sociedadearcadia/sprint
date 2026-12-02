@@ -1235,6 +1235,91 @@ service cloud.firestore {
         && request.resource.data.pu is map && request.resource.data.pu.size() <= 80
         && request.resource.data.get('m', {}) is map && request.resource.data.get('m', {}).size() <= 60;
     }
+    // ---------- Quiz ao vivo (/quiz/ no celular, /quiz/tela/ na tela do encontro) ----------
+    // quizVivo/atual: a administração ou o conselho conduz (perguntas, fase, pergunta atual, placar).
+    // A resposta certa só entra no documento ("revelada") depois que o tempo acaba.
+    function qv() { return get(/databases/$(database)/documents/quizVivo/atual).data; }
+    match /quizVivo/atual {
+      allow read: if membro() || gestao();
+      allow write: if gestao()
+        && request.resource.data.keys().hasOnly(['sessao','titulo','perguntas','fase','idx','iniciouEm','revelada','placar','em'])
+        && str(request.resource.data.sessao, 4, 40)
+        && str(request.resource.data.titulo, 0, 80)
+        && request.resource.data.perguntas is list && request.resource.data.perguntas.size() <= 40
+        && request.resource.data.fase in ['espera', 'pergunta', 'resultado', 'fim']
+        && request.resource.data.idx is int
+        && request.resource.data.revelada is int
+        && request.resource.data.placar is list && request.resource.data.placar.size() <= 60;
+      // Gabarito: só quem conduz vê
+      match /gabarito/{doc} { allow read, write: if gestao(); }
+    }
+    // Jogadoras: cada aparelho entra uma vez por sessão com o próprio nome. ID = sessao_uid
+    match /quizJogadoras/{id} {
+      allow read: if gestao() || (membro() && resource.data.uid == request.auth.uid);
+      allow create, update: if membro() && id == qv().sessao + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['s','uid','nome','em'])
+        && request.resource.data.s == qv().sessao && request.resource.data.uid == request.auth.uid
+        && str(request.resource.data.nome, 1, 40) && request.resource.data.em == request.time;
+      allow delete: if gestao();
+    }
+    // Respostas: uma por pergunta, só enquanto a pergunta está aberta (tempo + 3 s de folga). ID = sessao_idx_uid
+    match /quizRespostas/{id} {
+      allow read: if gestao() || (membro() && resource.data.uid == request.auth.uid);
+      allow create: if membro()
+        && qv().fase == 'pergunta'
+        && id == qv().sessao + '_' + string(qv().idx) + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['s','i','uid','nome','r','em'])
+        && request.resource.data.s == qv().sessao && request.resource.data.i == qv().idx
+        && request.resource.data.uid == request.auth.uid && str(request.resource.data.nome, 1, 40)
+        && request.resource.data.r is int && request.resource.data.r >= 0 && request.resource.data.r <= 3
+        && request.resource.data.em == request.time
+        && request.time <= qv().iniciouEm + duration.value(qv().perguntas[qv().idx].t + 3, 's');
+      allow update: if false;
+      allow delete: if gestao();
+    }
+    // ---------- Quem ganhou (página pública /vencedoras/) ----------
+    // Qualquer pessoa lê (é a prova de que os prêmios existem). Só a administração e o conselho publicam.
+    // Só primeiro nome e prêmio, nada de contato.
+    match /vencedoras/{id} {
+      allow read: if true;
+      allow create, update: if gestao()
+        && request.resource.data.keys().hasOnly(['tipo','titulo','nome','premio','mes','em'])
+        && request.resource.data.tipo in ['sorteio', 'arcadiana', 'quiz', 'bingo', 'outro']
+        && str(request.resource.data.titulo, 1, 80)
+        && str(request.resource.data.nome, 1, 40)
+        && str(request.resource.data.premio, 0, 120)
+        && request.resource.data.mes.matches('^[0-9]{4}-[0-9]{2}$')
+        && request.resource.data.em is timestamp;
+      allow delete: if gestao();
+    }
+    // ---------- Tier list coletiva (/tierlist/) ----------
+    // A administração cria a lista (itens) e decide quando abre e quando mostra o resultado.
+    match /tierlists/{tl} {
+      allow read: if membro() || gestao();
+      allow create, update: if gestao()
+        && request.resource.data.keys().hasOnly(['titulo','itens','aberta','mostrar','em'])
+        && str(request.resource.data.titulo, 1, 80)
+        && request.resource.data.itens is list && request.resource.data.itens.size() >= 2 && request.resource.data.itens.size() <= 40
+        && request.resource.data.aberta is bool && request.resource.data.mostrar is bool;
+      allow delete: if gestao();
+      // Voto: um por nome (ID = nome), dá para mudar enquanto está aberta.
+      // t = nível de cada item (0 a 4, -1 = sem nível). As outras só veem quando o resultado é mostrado.
+      match /votos/{nome} {
+        allow list: if gestao() || (membro() && get(/databases/$(database)/documents/tierlists/$(tl)).data.mostrar == true);
+        allow get: if gestao() || (membro() && (resource == null || resource.data.uid == request.auth.uid
+          || get(/databases/$(database)/documents/tierlists/$(tl)).data.mostrar == true));
+        allow create, update: if membro()
+          && get(/databases/$(database)/documents/tierlists/$(tl)).data.aberta == true
+          && (resource == null || resource.data.uid == request.auth.uid)
+          && request.resource.data.keys().hasOnly(['nome','t','uid','em'])
+          && str(request.resource.data.nome, 1, 40)
+          && request.resource.data.t is list
+          && request.resource.data.t.size() == get(/databases/$(database)/documents/tierlists/$(tl)).data.itens.size()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.em == request.time;
+        allow delete: if gestao();
+      }
+    }
     match /admins/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if false;
