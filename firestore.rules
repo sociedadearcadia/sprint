@@ -197,6 +197,11 @@ service cloud.firestore {
         && str(request.resource.data.get('via', ''), 0, 40)
         && request.resource.data.consentimento == true
         && request.resource.data.criadoEm == request.time;
+      // a administração move inscrições do online que ficaram no Firebase presencial (mesmo id, data original)
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['nome','nascimento','whatsapp','instagram','modalidade','cidade','ritmo','generos','favoritos','clube','expectativas','origem','via','consentimento','criadoEm'])
+        && request.resource.data.get('modalidade', '') == 'online'
+        && request.resource.data.criadoEm is timestamp;
       allow read: if gestao();
       allow delete: if isAdmin();
       allow update: if false;
