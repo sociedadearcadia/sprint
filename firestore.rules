@@ -1465,6 +1465,92 @@ service cloud.firestore {
         allow delete: if gestao();
       }
     }
+    // Central de LCs: cada leitura coletiva (LC oficial, LCs fixas e especiais) criada pelo painel, sem mexer no site.
+    // A administração e o conselho criam e editam; integrantes leem (o rascunho a página esconde).
+    function lcLinha(l) { return l in ['oficial', 'romance', 'suspense', 'truecrime', 'especial']; }
+    function lcData(d) { return d == '' || (d is string && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
+    match /lcs/{lc} {
+      allow read: if membro() || gestao();
+      allow create, update: if gestao()
+        && request.resource.data.keys().hasOnly(['nome','linha','titulo','autor','capa','descricao','inicio','fim','estado',
+             'area','areaNome','encontros','agenda','trechos','criadoEm','em'])
+        && str(request.resource.data.nome, 1, 80)
+        && lcLinha(request.resource.data.linha)
+        && str(request.resource.data.titulo, 1, 120)
+        && str(request.resource.data.get('autor', ''), 0, 120)
+        && str(request.resource.data.get('capa', ''), 0, 400000)
+        && str(request.resource.data.get('descricao', ''), 0, 1200)
+        && lcData(request.resource.data.get('inicio', ''))
+        && lcData(request.resource.data.get('fim', ''))
+        && request.resource.data.estado in ['rascunho','aberta','pausa','encerrada']
+        && str(request.resource.data.get('area', ''), 0, 200)
+        && str(request.resource.data.get('areaNome', ''), 0, 60)
+        && request.resource.data.get('encontros', []) is list
+        && request.resource.data.get('encontros', []).size() <= 12
+        && request.resource.data.get('agenda', false) is bool
+        && request.resource.data.get('trechos', []) is list
+        && request.resource.data.get('trechos', []).size() <= 40;
+      allow delete: if gestao();
+      // Quanto cada integrante já leu (um documento por nome)
+      match /progresso/{nome} {
+        allow read: if membro() || gestao();
+        allow create, update: if membro()
+          && request.resource.data.keys().hasOnly(['nome','pct','em'])
+          && str(request.resource.data.nome, 1, 30)
+          && request.resource.data.pct is int
+          && request.resource.data.pct >= 0 && request.resource.data.pct <= 100
+          && request.resource.data.em == request.time;
+        allow delete: if gestao();
+      }
+      // Comentários por capítulos (igual aos do livro do mês)
+      match /comentarios/{id} {
+        allow read: if membro() || gestao();
+        allow create: if membro()
+          && request.resource.data.keys().hasOnly(['trecho','nome','texto','uid','em'])
+          && request.resource.data.trecho is int
+          && request.resource.data.trecho >= 0 && request.resource.data.trecho < 40
+          && str(request.resource.data.nome, 1, 30)
+          && str(request.resource.data.texto, 1, 1500)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.em == request.time;
+        allow update: if membro()
+          && resource.data.uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['texto','editado'])
+          && str(request.resource.data.texto, 1, 1500)
+          && request.resource.data.editado == request.time;
+        allow delete: if gestao() || (membro() && resource.data.uid == request.auth.uid);
+      }
+    }
+    // Questionário de uma LC (o ID é o mesmo da LC). Só a administração monta e vê o gabarito.
+    match /lcsQuiz/{lc} {
+      allow read: if membro() || isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['perguntas','aberto','liberado','em'])
+        && request.resource.data.perguntas is list
+        && request.resource.data.perguntas.size() >= 1 && request.resource.data.perguntas.size() <= 30
+        && request.resource.data.aberto is bool
+        && request.resource.data.liberado is list;
+      allow delete: if isAdmin();
+      match /gabarito/{doc} {
+        allow read, write: if isAdmin();
+      }
+      // Respostas: uma por nome, enviada uma vez só, com o questionário aberto
+      match /respostas/{nome} {
+        allow list: if isAdmin();
+        allow get: if isAdmin()
+          || (membro() && (resource == null || resource.data.uid == request.auth.uid));
+        allow create: if membro()
+          && get(/databases/$(database)/documents/lcsQuiz/$(lc)).data.aberto == true
+          && request.resource.data.keys().hasOnly(['nome','r','uid','em'])
+          && str(request.resource.data.nome, 1, 30)
+          && request.resource.data.r is list
+          && request.resource.data.r.size() == get(/databases/$(database)/documents/lcsQuiz/$(lc)).data.perguntas.size()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.em == request.time;
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
     match /admins/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if false;
