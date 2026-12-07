@@ -22,6 +22,12 @@ service cloud.firestore {
       return request.auth != null
         && exists(/databases/$(database)/documents/membros/$(request.auth.uid));
     }
+    // Login individual: o nome aprovado da conta (membros/{uid}.nome; vazio para quem entrou pela senha antiga).
+    // Assim o que a integrante fez antes, com outro aparelho ou pela senha, continua sendo dela.
+    function souEu(d) {
+      return membro() && d.get('nome', '') != ''
+        && get(/databases/$(database)/documents/membros/$(request.auth.uid)).data.get('nome', '') == d.get('nome', '');
+    }
 
     // Senha do clube: o ID do documento em "chaves" é a senha (em minúsculas). Ninguém lê pelo site.
     match /chaves/{chave} { allow read, write: if false; }
@@ -161,7 +167,7 @@ service cloud.firestore {
         && request.resource.data.nome is string && request.resource.data.nome.size() <= 30
         && request.resource.data.texto is string && request.resource.data.texto.size() >= 1 && request.resource.data.texto.size() <= 300
         && request.resource.data.startAt is int && request.resource.data.em is int;
-      allow delete: if (membro() && resource.data.uid == request.auth.uid) || isAdmin();
+      allow delete: if (membro() && (resource.data.uid == request.auth.uid || souEu(resource.data))) || isAdmin();
       allow update: if false;
     }
     // Quem está no sprint coletivo: cada leitora só mexe na própria presença
@@ -268,7 +274,7 @@ service cloud.firestore {
           && request.resource.data.em == request.time;
         // só o mesmo aparelho muda a própria nota
         allow update: if membro()
-          && resource.data.uid == request.auth.uid
+          && (resource.data.uid == request.auth.uid || souEu(resource.data))
           && request.resource.data.keys().hasOnly(['nome','nota','uid','em'])
           && request.resource.data.nome == resource.data.nome
           && request.resource.data.nota is int
@@ -290,11 +296,11 @@ service cloud.firestore {
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.em == request.time;
         allow update: if membro()
-          && resource.data.uid == request.auth.uid
+          && (resource.data.uid == request.auth.uid || souEu(resource.data))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['texto','editado'])
           && str(request.resource.data.texto, 1, 1500)
           && request.resource.data.editado == request.time;
-        allow delete: if gestao() || (membro() && resource.data.uid == request.auth.uid);
+        allow delete: if gestao() || (membro() && (resource.data.uid == request.auth.uid || souEu(resource.data)));
       }
     }
     // Sorteio do livro do mês: só a administração
@@ -370,7 +376,7 @@ service cloud.firestore {
     match /sugestoes/{id} {
       // integrantes veem a lista e as próprias sugestões; a administração vê tudo
       allow read: if gestao()
-        || (membro() && (resource.data.status == 'lista' || resource.data.uid == request.auth.uid));
+        || (membro() && (resource.data.status == 'lista' || (resource.data.uid == request.auth.uid || souEu(resource.data))));
       allow create: if (gestao() && livroOk(request.resource.data))
         || (membro()
             && (request.resource.data.get('lista', 'oficial') == 'oficial' ? sugestoesAbertas() : lcAberta(request.resource.data.lista))
@@ -411,7 +417,7 @@ service cloud.firestore {
     // Ideias de encontros (oficinas e encontros extras): integrantes enviam; só a administração aprova
     match /ideias/{id} {
       // cada aparelho vê só as próprias ideias; a administração vê tudo
-      allow read: if gestao() || (membro() && resource.data.uid == request.auth.uid);
+      allow read: if gestao() || (membro() && (resource.data.uid == request.auth.uid || souEu(resource.data)));
       allow create: if membro()
         && request.resource.data.keys().hasOnly(['nome','tipo','titulo','explicacao','organizacao','compromisso','status','uid','criadoEm'])
         && str(request.resource.data.nome, 1, 30)
@@ -432,7 +438,7 @@ service cloud.firestore {
     }
     // Sugestões para as redes sociais: cada aparelho vê só as próprias; a administração vê tudo
     match /redes/{id} {
-      allow read: if gestao() || (membro() && resource.data.uid == request.auth.uid);
+      allow read: if gestao() || (membro() && (resource.data.uid == request.auth.uid || souEu(resource.data)));
       allow create: if membro()
         && request.resource.data.keys().hasOnly(['nome','tipo','descricao','link','imagem','status','uid','criadoEm'])
         && str(request.resource.data.nome, 1, 30)
@@ -470,7 +476,7 @@ service cloud.firestore {
       match /respostas/{nome} {
         allow list: if isAdmin();
         allow get: if isAdmin()
-          || (membro() && (resource == null || resource.data.uid == request.auth.uid));
+          || (membro() && (resource == null || (resource.data.uid == request.auth.uid || souEu(resource.data))));
         allow create: if membro()
           && get(/databases/$(database)/documents/questionarios/$(livro)).data.aberto == true
           && request.resource.data.keys().hasOnly(['nome','r','uid','em'])
@@ -524,7 +530,7 @@ service cloud.firestore {
       match /votos/{nome} {
         allow list: if isAdmin();
         allow get: if isAdmin()
-          || (membro() && (resource == null || resource.data.uid == request.auth.uid));
+          || (membro() && (resource == null || (resource.data.uid == request.auth.uid || souEu(resource.data))));
         allow create: if membro()
           && request.time >= get(/databases/$(database)/documents/votacoes/$(vt)).data.abreEm
           && request.time <= get(/databases/$(database)/documents/votacoes/$(vt)).data.fechaEm
@@ -556,7 +562,7 @@ service cloud.firestore {
       allow delete: if gestao();
       match /cartas/{nome} {
         // antes da abertura: só quem escreveu lê a própria carta (ou confere se o nome já lacrou)
-        allow get: if (membro() && (resource == null || resource.data.uid == request.auth.uid))
+        allow get: if (membro() && (resource == null || (resource.data.uid == request.auth.uid || souEu(resource.data))))
           || ((membro() || gestao()) && request.time >= get(/databases/$(database)/documents/cartasSeladas/$(cs)).data.abreEm);
         allow list: if (membro() || gestao())
           && request.time >= get(/databases/$(database)/documents/cartasSeladas/$(cs)).data.abreEm;
@@ -616,10 +622,10 @@ service cloud.firestore {
       match /escolhas/{nome} {
         allow list: if gestao();
         allow get: if gestao()
-          || (membro() && (resource == null || resource.data.uid == request.auth.uid || resource.data.get('liberado', false) == true));
+          || (membro() && (resource == null || (resource.data.uid == request.auth.uid || souEu(resource.data)) || resource.data.get('liberado', false) == true));
         allow create: if membro() && limpezaAberta() && escolhaOk(request.resource.data);
         allow update: if (membro() && limpezaAberta() && escolhaOk(request.resource.data)
-            && (resource.data.uid == request.auth.uid || resource.data.get('liberado', false) == true))
+            && ((resource.data.uid == request.auth.uid || souEu(resource.data)) || resource.data.get('liberado', false) == true))
           || (gestao() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['liberado'])
             && request.resource.data.liberado == true);
         allow delete: if gestao();
@@ -1330,7 +1336,7 @@ service cloud.firestore {
     }
     // Jogadoras: cada aparelho entra uma vez por sessão com o próprio nome. ID = sessao_uid
     match /quizJogadoras/{id} {
-      allow read: if gestao() || (membro() && resource.data.uid == request.auth.uid);
+      allow read: if gestao() || (membro() && (resource.data.uid == request.auth.uid || souEu(resource.data)));
       allow create, update: if membro() && id == qv().sessao + '_' + request.auth.uid
         && request.resource.data.keys().hasOnly(['s','uid','nome','em'])
         && request.resource.data.s == qv().sessao && request.resource.data.uid == request.auth.uid
@@ -1339,7 +1345,7 @@ service cloud.firestore {
     }
     // Respostas: uma por pergunta, só enquanto a pergunta está aberta (tempo + 3 s de folga). ID = sessao_idx_uid
     match /quizRespostas/{id} {
-      allow read: if gestao() || (membro() && resource.data.uid == request.auth.uid);
+      allow read: if gestao() || (membro() && (resource.data.uid == request.auth.uid || souEu(resource.data)));
       allow create: if membro()
         && qv().fase == 'pergunta'
         && id == qv().sessao + '_' + string(qv().idx) + '_' + request.auth.uid
@@ -1405,11 +1411,11 @@ service cloud.firestore {
       // t = nível de cada item (0 a 4, -1 = sem nível). As outras só veem quando o resultado é mostrado.
       match /votos/{nome} {
         allow list: if gestao() || (membro() && get(/databases/$(database)/documents/tierlists/$(tl)).data.mostrar == true);
-        allow get: if gestao() || (membro() && (resource == null || resource.data.uid == request.auth.uid
+        allow get: if gestao() || (membro() && (resource == null || (resource.data.uid == request.auth.uid || souEu(resource.data))
           || get(/databases/$(database)/documents/tierlists/$(tl)).data.mostrar == true));
         allow create, update: if membro()
           && get(/databases/$(database)/documents/tierlists/$(tl)).data.aberta == true
-          && (resource == null || resource.data.uid == request.auth.uid)
+          && (resource == null || (resource.data.uid == request.auth.uid || souEu(resource.data)))
           && request.resource.data.keys().hasOnly(['nome','t','uid','em'])
           && str(request.resource.data.nome, 1, 40)
           && request.resource.data.t is list
@@ -1514,11 +1520,11 @@ service cloud.firestore {
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.em == request.time;
         allow update: if membro()
-          && resource.data.uid == request.auth.uid
+          && (resource.data.uid == request.auth.uid || souEu(resource.data))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['texto','editado'])
           && str(request.resource.data.texto, 1, 1500)
           && request.resource.data.editado == request.time;
-        allow delete: if gestao() || (membro() && resource.data.uid == request.auth.uid);
+        allow delete: if gestao() || (membro() && (resource.data.uid == request.auth.uid || souEu(resource.data)));
       }
     }
     // Questionário de uma LC (o ID é o mesmo da LC). Só a administração monta e vê o gabarito.
@@ -1538,7 +1544,7 @@ service cloud.firestore {
       match /respostas/{nome} {
         allow list: if isAdmin();
         allow get: if isAdmin()
-          || (membro() && (resource == null || resource.data.uid == request.auth.uid));
+          || (membro() && (resource == null || (resource.data.uid == request.auth.uid || souEu(resource.data))));
         allow create: if membro()
           && get(/databases/$(database)/documents/lcsQuiz/$(lc)).data.aberto == true
           && request.resource.data.keys().hasOnly(['nome','r','uid','em'])
