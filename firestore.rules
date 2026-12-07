@@ -235,7 +235,9 @@ service cloud.firestore {
     match /leituras/{livro} {
       allow read: if true;
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['titulo','autor','mes','capa','inicio'])
+        && request.resource.data.keys().hasOnly(['titulo','autor','mes','capa','inicio','trechos'])
+        && request.resource.data.get('trechos', []) is list
+        && request.resource.data.get('trechos', []).size() <= 40
         && str(request.resource.data.titulo, 1, 120)
         && str(request.resource.data.autor, 0, 120)
         && str(request.resource.data.mes, 0, 40)
@@ -274,6 +276,25 @@ service cloud.firestore {
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.em == request.time;
         allow delete: if isAdmin();
+      }
+      // Comentários por capítulos: "trecho" é a posição da parte em leituras/{livro}.trechos.
+      // Integrantes leem e comentam; cada aparelho edita e apaga só os próprios; a administração e o conselho apagam qualquer um.
+      match /comentarios/{id} {
+        allow read: if membro() || gestao();
+        allow create: if membro()
+          && request.resource.data.keys().hasOnly(['trecho','nome','texto','uid','em'])
+          && request.resource.data.trecho is int
+          && request.resource.data.trecho >= 0 && request.resource.data.trecho < 40
+          && str(request.resource.data.nome, 1, 30)
+          && str(request.resource.data.texto, 1, 1500)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.em == request.time;
+        allow update: if membro()
+          && resource.data.uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['texto','editado'])
+          && str(request.resource.data.texto, 1, 1500)
+          && request.resource.data.editado == request.time;
+        allow delete: if gestao() || (membro() && resource.data.uid == request.auth.uid);
       }
     }
     // Sorteio do livro do mês: só a administração
