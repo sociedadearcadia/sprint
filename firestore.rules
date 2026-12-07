@@ -1346,6 +1346,30 @@ service cloud.firestore {
         && request.resource.data.em is timestamp;
       allow delete: if gestao();
     }
+    // ---------- Parceiras (página pública /parceiras/) ----------
+    // Qualquer pessoa lê as parceiras visíveis; as ocultas só a administração e o conselho veem.
+    // Só a administração e o conselho cadastram, editam e apagam (página /parceiras/admin/).
+    match /parceiras/{id} {
+      allow read: if resource.data.visivel == true || gestao();
+      allow create, update: if gestao()
+        && request.resource.data.keys().hasOnly(['nome','tipo','texto','instagram','whatsapp','link','linkTexto','cupom','cupomTexto','encontro','foto','visivel','ordem','em'])
+        && str(request.resource.data.nome, 1, 60)
+        && request.resource.data.tipo in ['autora', 'loja', 'marca', 'perfil', 'outro']
+        && str(request.resource.data.get('texto', ''), 0, 300)
+        && str(request.resource.data.get('instagram', ''), 0, 60)
+        && str(request.resource.data.get('whatsapp', ''), 0, 15)
+        && str(request.resource.data.get('link', ''), 0, 300)
+        && (request.resource.data.get('link', '') == '' || request.resource.data.link.matches('^https?://.+'))
+        && str(request.resource.data.get('linkTexto', ''), 0, 30)
+        && str(request.resource.data.get('cupom', ''), 0, 40)
+        && str(request.resource.data.get('cupomTexto', ''), 0, 120)
+        && str(request.resource.data.get('encontro', ''), 0, 80)
+        && str(request.resource.data.get('foto', ''), 0, 200000)
+        && (request.resource.data.get('foto', '') == '' || request.resource.data.foto.matches('data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+'))
+        && request.resource.data.visivel is bool
+        && request.resource.data.get('ordem', 0) is int;
+      allow delete: if gestao();
+    }
     // ---------- Tier list coletiva (/tierlist/) ----------
     // A administração cria a lista (itens) e decide quando abre e quando mostra o resultado.
     match /tierlists/{tl} {
