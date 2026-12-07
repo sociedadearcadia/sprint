@@ -1419,6 +1419,52 @@ service cloud.firestore {
         allow delete: if gestao();
       }
     }
+    // Meta pessoal do mês no sprint (minutos), guardada pelo nome: igual em todos os aparelhos da integrante
+    match /metas/{nome} {
+      allow read: if membro() || isAdmin();
+      allow create, update: if membro() && nome.size() <= 40
+        && request.resource.data.keys().hasOnly(['nome','min','uid','em'])
+        && str(request.resource.data.nome, 1, 30)
+        && request.resource.data.min is int && request.resource.data.min >= 60 && request.resource.data.min <= 30000
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.em == request.time;
+      allow delete: if membro() || isAdmin();
+    }
+    // Diário de leitura: anotações privadas de cada integrante, abertas com o mesmo código de 4 números da lista de desejos.
+    // Só a dona lê e escreve (nem a administração lê).
+    match /diario/{nome}/notas/{id} {
+      allow read, delete: if desDonaAgora(nome);
+      allow create, update: if desDonaAgora(nome) && id.size() <= 40
+        && request.resource.data.keys().hasOnly(['livro','pag','texto','em','editado'])
+        && str(request.resource.data.livro, 0, 120)
+        && str(request.resource.data.get('pag', ''), 0, 30)
+        && str(request.resource.data.texto, 1, 4000)
+        && request.resource.data.em is timestamp
+        && (!('editado' in request.resource.data) || request.resource.data.editado == request.time);
+    }
+    // Desafio do mês (para todas, leu ou não o livro do mês): a gestão cria um por mês (ID AAAA-MM), com quantos passos tem.
+    // Cada integrante marca o próprio avanço (um documento por nome); todas veem quem já cumpriu.
+    match /desafios/{mes} {
+      allow read: if membro() || gestao();
+      allow create, update: if gestao() && mes.matches('^[0-9]{4}-[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['titulo','texto','passos','pontos','em'])
+        && str(request.resource.data.titulo, 1, 90)
+        && str(request.resource.data.texto, 0, 900)
+        && request.resource.data.passos is int && request.resource.data.passos >= 1 && request.resource.data.passos <= 31
+        && request.resource.data.pontos is int && request.resource.data.pontos >= 0 && request.resource.data.pontos <= 50
+        && request.resource.data.em == request.time;
+      allow delete: if gestao();
+      match /feitos/{nome} {
+        allow read: if membro() || gestao();
+        allow create, update: if membro() && nome.size() <= 40
+          && request.resource.data.keys().hasOnly(['nome','n','em'])
+          && str(request.resource.data.nome, 1, 30)
+          && request.resource.data.n is int && request.resource.data.n >= 0
+          && request.resource.data.n <= get(/databases/$(database)/documents/desafios/$(mes)).data.passos
+          && request.resource.data.em == request.time;
+        allow delete: if gestao();
+      }
+    }
     // Central de LCs: cada leitura coletiva (LC oficial, LCs fixas e especiais) criada pelo painel, sem mexer no site.
     // A administração e o conselho criam e editam; integrantes leem (o rascunho a página esconde).
     function lcLinha(l) { return l in ['oficial', 'romance', 'suspense', 'truecrime', 'especial']; }
