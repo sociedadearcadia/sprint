@@ -5,10 +5,13 @@ window.ARCADIA_CONFIG = {
 
   // Integrantes da Sociedade: cada nome vira uma opção na tela de boas-vindas.
   // Para incluir alguém, coloque o nome entre aspas, seguido de vírgula.
-  membros: [
-    "Bia", "Fernanda", "Jessica", "Fran", "Carol", "Michaela", "Lari", "Elaine", "Julice",
-    "Pamella", "Juliana", "Wanice", "Mary", "Aline", "Helly", "Gabi", "Kris"
-  ],
+  /* lista fixa + integrantes novas aprovadas pelo painel (Acesso das integrantes guarda os nomes em turma/publico;
+     o /acesso.js copia para este aparelho). Assim quem entra pelo formulário de entrada aparece sem mexer aqui. */
+  membros: (function(){
+    var l=["Bia", "Fernanda", "Jessica", "Fran", "Carol", "Michaela", "Lari", "Elaine", "Julice",
+      "Pamella", "Juliana", "Wanice", "Mary", "Aline", "Helly", "Gabi", "Kris"];
+    try{var n=JSON.parse(localStorage.getItem('arcadia:nomes')||'[]');if(Array.isArray(n))n.forEach(function(x){x=String(x||'').trim().slice(0,30);if(x&&l.indexOf(x)<0)l.push(x)})}catch(e){}
+    return l})(),
 
   // Sprint coletivo: minutos de leitura e de pausa (prosa), e quantas rodadas seguidas
   // (as rodadas alternam leitura e prosa sozinhas, sem ninguém precisar clicar)
