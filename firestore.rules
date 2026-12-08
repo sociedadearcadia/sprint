@@ -1020,7 +1020,9 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/membros/$(request.auth.uid))
         && get(/databases/$(database)/documents/membros/$(request.auth.uid)).data.get('email', '') != '';
     }
-    function hgOn() { return hgOnlineMembro() && exists(hgDoc('hgPessoas', request.auth.uid)); }
+    // hgConfig/presencial só existe no projeto presencial (o painel do Salão grava sozinho): lá, conta com e-mail
+    // não basta, continua valendo a senha do Salão + código pessoal.
+    function hgOn() { return hgOnlineMembro() && !exists(hgDoc('hgConfig', 'presencial')) && exists(hgDoc('hgPessoas', request.auth.uid)); }
     function hg() {
       // presencial primeiro: assim o presencial não gasta leituras com a turma online
       // (o Firestore limita quantos documentos as regras podem ler por envio)
@@ -1068,6 +1070,7 @@ service cloud.firestore {
       allow read: if hg() || isAdmin();
       // turma online: a própria integrante aprovada cria/atualiza o seu registro com o nome aprovado
       allow create, update: if hgOnlineMembro() && pid == request.auth.uid
+        && !exists(hgDoc('hgConfig', 'presencial'))
         && request.resource.data.keys().hasOnly(['nome', 'em'])
         && request.resource.data.nome == get(/databases/$(database)/documents/membros/$(request.auth.uid)).data.nome
         && str(request.resource.data.nome, 1, 30) && request.resource.data.em is int;
@@ -1345,6 +1348,24 @@ service cloud.firestore {
       // a administração organiza (marca a ordem de leitura no encontro)
       allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ordem', 'lida']);
       allow delete: if isAdmin();
+    }
+    // ----- Teste de Afinidade Bruxa (V3.0): uma conclusão por participante; só ela e a administração leem -----
+    // A ordem das alternativas é sorteada uma vez e não muda; depois de concluído, só a administração apaga (reinício).
+    function afinIds() { return ['H01', 'H02', 'H03', 'A01', 'A02', 'H04', 'H05', 'H06', 'A03', 'A04', 'H07', 'H08', 'H09', 'A05', 'A06', 'H10', 'H11', 'H12', 'A07', 'A08', 'H13', 'H14', 'H15', 'A09', 'A10', 'H16', 'H17', 'H18', 'A11', 'A12', 'H19', 'H20', 'H21', 'A13', 'A14', 'H22', 'H23', 'H24', 'A15', 'A16']; }
+    function afinOk(d) {
+      return d.keys().hasOnly(['v', 'ordem', 'r', 'fim', 'res', 'em', 'fimEm'])
+        && d.keys().hasAll(['v', 'ordem', 'r', 'fim', 'em'])
+        && d.v == '3.0' && d.ordem is map && d.ordem.size() == 40 && d.ordem.keys().hasOnly(afinIds())
+        && d.r is map && d.r.size() <= 40 && d.r.keys().hasOnly(afinIds())
+        && d.fim is bool && d.em is int
+        && (d.fim == false || (d.r.size() == 40 && d.res is map && d.fimEm == request.time));
+    }
+    match /hgAfinidade/{pid} {
+      allow get: if isAdmin() || (hg() && pid == hgPid());
+      allow list, delete: if isAdmin();
+      allow create: if hg() && pid == hgPid() && afinOk(request.resource.data);
+      allow update: if hg() && pid == hgPid() && resource.data.fim == false && afinOk(request.resource.data)
+        && request.resource.data.ordem == resource.data.ordem;
     }
     // ----- Correio-Coruja -----
     // Etapa 1: carta de expectativas (uma por pessoa, editável até o prazo)
