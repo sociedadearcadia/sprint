@@ -65,6 +65,13 @@ service cloud.firestore {
         && request.resource.data.lista is list && request.resource.data.lista.size() <= 500
         && str(request.resource.data.get('meet', ''), 0, 200);
     }
+    // Turma online: só as chaves dos nomes já usados (sem acento, minúsculas, sem espaços), para quem pede acesso
+    // ver na hora que o nome já existe e escolher outro. Não tem e-mail nem link do Meet.
+    match /turma/nomes {
+      allow read: if request.auth != null;
+      allow write: if isAdmin() && request.resource.data.keys().hasOnly(['chaves','em'])
+        && request.resource.data.chaves is list && request.resource.data.chaves.size() <= 500;
+    }
     // Turma online: pedido de acesso feito com a conta Google (a administração aprova em /online/admin/acesso/)
     match /pedidosAcesso/{uid} {
       allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
