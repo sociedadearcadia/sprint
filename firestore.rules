@@ -202,6 +202,10 @@ service cloud.firestore {
                        || (request.resource.data.nome is string && request.resource.data.nome.size() <= 30 && eu(request.resource.data.nome)));
     }
     // Lista de espera (site do clube): qualquer pessoa envia; administração e conselho leem; só a administração apaga
+    // lixeira da lista de espera: Apagar resposta guarda aqui, só a Bia (admin) vê, recupera ou apaga de vez
+    match /lixeira/{id} {
+      allow read, write: if isAdmin();
+    }
     match /interessadas/{id} {
       // turma online: cadastro curto (sem nascimento, ritmo, clube...); presencial continua completo
       allow create: if request.auth != null
@@ -225,10 +229,11 @@ service cloud.firestore {
         && str(request.resource.data.get('via', ''), 0, 40)
         && request.resource.data.consentimento == true
         && request.resource.data.criadoEm == request.time;
-      // a administração move inscrições do online que ficaram no Firebase presencial (mesmo id, data original)
+      // a administração move inscrições do online que ficaram no Firebase presencial (mesmo id, data original),
+      // recupera da lixeira (com mensagens e etapa) e coloca alguém na lista à mão com a data da inscrição
       allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(['nome','nascimento','whatsapp','instagram','modalidade','cidade','ritmo','generos','favoritos','clube','expectativas','origem','via','consentimento','criadoEm'])
-        && request.resource.data.get('modalidade', '') == 'online'
+        && request.resource.data.keys().hasOnly(['nome','nascimento','whatsapp','instagram','modalidade','cidade','ritmo','generos','favoritos','clube','expectativas','origem','via','consentimento','criadoEm','enviadas','etapa','convite'])
+        && request.resource.data.get('modalidade', 'presencial') in ['presencial', 'online']
         && request.resource.data.criadoEm is timestamp;
       allow read: if gestao();
       allow delete: if isAdmin();
@@ -1663,6 +1668,48 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isAdmin();
       }
+    }
+    // Visita de 3 dias da turma online (/visita/): entrada anônima, uma visita por WhatsApp.
+    // visitaTel/{número só com dígitos}: trava do número (uid de quem começou e início). Quem digita o número vê só o início.
+    match /visitaTel/{tel} {
+      allow get: if request.auth != null;
+      allow list, delete: if isAdmin();
+      allow create: if request.auth != null && tel.matches('^[0-9]{10,15}$')
+        && request.resource.data.keys().hasOnly(['uid','inicio'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.inicio == request.time
+        && getAfter(/databases/$(database)/documents/visitaPessoa/$(request.auth.uid)).data.tel == tel;
+    }
+    // visitaPessoa/{uid}: nome, WhatsApp, respostas do questionário e sugestões de teste. Só a própria visitante e a administração leem.
+    match /visitaPessoa/{uid} {
+      allow get: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow list, delete: if isAdmin();
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['nome','whatsapp','tel','inicio','aceite'])
+        && str(request.resource.data.nome, 2, 80)
+        && str(request.resource.data.whatsapp, 10, 22)
+        && request.resource.data.tel is string && request.resource.data.tel.matches('^[0-9]{10,15}$')
+        && request.resource.data.inicio == request.time
+        && request.resource.data.aceite == true
+        && !exists(/databases/$(database)/documents/visitaTel/$(request.resource.data.tel))
+        && getAfter(/databases/$(database)/documents/visitaTel/$(request.resource.data.tel)).data.uid == uid;
+      // durante os 3 dias, a visitante salva o questionário e até 5 sugestões de teste
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.time < resource.data.inicio + duration.value(3, 'd')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perfil','sugestoes'])
+        && request.resource.data.get('perfil', {}) is map && request.resource.data.get('perfil', {}).size() <= 12
+        && request.resource.data.get('sugestoes', []) is list && request.resource.data.get('sugestoes', []).size() <= 5;
+      // a administração marca quem assinou
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assinou'])
+        && request.resource.data.assinou is bool;
+    }
+    // Link da assinatura (InfinitePay) que o botão Assinar da visita abre
+    match /visitaConfig/{doc} {
+      allow get: if true;
+      allow write: if isAdmin() && doc == 'geral'
+        && request.resource.data.keys().hasOnly(['link','em'])
+        && str(request.resource.data.link, 0, 300);
     }
     match /admins/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
