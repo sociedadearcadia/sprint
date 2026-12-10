@@ -1664,6 +1664,66 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
     }
+    // ===== Títulos Fora da Estante — Edição 2026 (TEMPORÁRIO: encontro de Natal 12/12/2026, só presencial) =====
+    // Depois do encontro: "Apagar os dados da dinâmica" em /titulos/admin/ e então apague este bloco inteiro.
+    function tfeCfg() { return get(/databases/$(database)/documents/titulosConfig/geral).data; }
+    function tfeIds() {
+      return ['01','02','03','04','05','06','07','08','09','10','11','12','13','14','15','16','17','18','19','20','21','22','23','24','25'];
+    }
+    // Estado da votação e integrantes elegíveis: as integrantes leem; só a administradora principal muda
+    match /titulosConfig/geral {
+      allow read: if membro() || isAdmin();
+      allow write: if isAdmin()
+        && request.resource.data.keys().hasOnly(['estado','candidatas','cerimonia','concluida','em'])
+        && request.resource.data.get('estado', 'preparo') in ['preparo','aberta','encerrada']
+        && request.resource.data.get('candidatas', []) is list
+        && request.resource.data.get('candidatas', []).size() <= 100;
+      allow delete: if isAdmin();
+    }
+    // Ganhadoras escolhidas e ordem da revelação: só a administradora principal (nada vaza antes de revelar)
+    match /titulosConfig/escolhas {
+      allow read, write: if isAdmin();
+    }
+    // Votos: um formulário por conta, só enquanto aberta, no próprio nome, sem votar em si mesma,
+    // só em elegíveis ('' = "Não sei indicar"). Ninguém lê o voto das outras; a administradora principal lê todos.
+    match /titulosVotos/{uid} {
+      allow get: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create: if membro() && request.auth.uid == uid
+        && exists(/databases/$(database)/documents/titulosConfig/geral)
+        && tfeCfg().get('estado', '') == 'aberta'
+        && request.resource.data.keys().hasOnly(['nome','votos','proprio','em'])
+        && request.resource.data.keys().hasAll(['nome','votos','proprio','em'])
+        && str(request.resource.data.nome, 1, 30)
+        && request.resource.data.nome == get(/databases/$(database)/documents/membros/$(request.auth.uid)).data.get('nome', '')
+        && request.resource.data.votos is map
+        && request.resource.data.votos.size() == 25
+        && request.resource.data.votos.keys().hasOnly(tfeIds())
+        && request.resource.data.votos.values().hasOnly(tfeCfg().get('candidatas', []).concat(['']))
+        && !(request.resource.data.nome in request.resource.data.votos.values())
+        && request.resource.data.proprio in tfeIds().concat([''])
+        && request.resource.data.em == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+    // Rascunho (progresso salvo para continuar depois): só a dona lê e grava
+    match /titulosRascunho/{uid} {
+      allow get, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if membro() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['votos','proprio','passo','em'])
+        && request.resource.data.votos is map && request.resource.data.votos.size() <= 25
+        && request.resource.data.votos.keys().hasOnly(tfeIds())
+        && str(request.resource.data.get('proprio', ''), 0, 2)
+        && request.resource.data.get('passo', 0) is int;
+      allow list, delete: if isAdmin();
+    }
+    // Títulos revelados: só existem depois que a administradora clica em "Revelar ganhadora"
+    match /titulosRevelados/{id} {
+      allow read: if membro() || isAdmin();
+      allow write: if isAdmin() && id in tfeIds();
+      allow delete: if isAdmin();
+    }
+    // ===== fim de Títulos Fora da Estante =====
     match /admins/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if false;
