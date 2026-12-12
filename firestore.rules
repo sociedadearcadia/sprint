@@ -15,7 +15,7 @@ service cloud.firestore {
         && request.auth.token.get('email_verified', false) == true
         && exists(/databases/$(database)/documents/conselho/$(request.auth.token.email.lower()));
     }
-    // Áreas que o conselho também administra: agenda, ideias, livros sugeridos, redes, artes e bingo
+    // Áreas que o conselho também administra: aprovar acesso, agenda, ideias, livros sugeridos, redes, artes, bingo, jogos, LCs...
     function gestao() { return isAdmin() || isConselho(); }
     // Integrante: aparelho que já digitou a senha do clube
     function membro() {
@@ -50,9 +50,13 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['chave','em'])
         && request.resource.data.chave is string
         && exists(/databases/$(database)/documents/chaves/$(request.resource.data.chave));
-      // turma online: a administração aprova (cria) e remove o acesso de cada conta Google
-      allow list: if isAdmin();
-      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly(['email','nome','nomeCompleto','casa','desejos','em','aprovadoEm'])
+      // a administração e o conselho aprovam (criam) e corrigem nome e casa; só a administração remove o acesso.
+      // O conselho não muda o e-mail nem o link da lista de desejos de quem já está aprovada.
+      allow list: if gestao();
+      allow create, update: if (isAdmin() || (isConselho() && (resource == null
+            || (request.resource.data.get('email', '') == resource.data.get('email', '')
+                && request.resource.data.get('desejos', '') == resource.data.get('desejos', '')))))
+        && request.resource.data.keys().hasOnly(['email','nome','nomeCompleto','casa','desejos','em','aprovadoEm'])
         && str(request.resource.data.get('nomeCompleto', ''), 0, 120)
         && str(request.resource.data.email, 3, 200) && casaHP(request.resource.data.get('casa', ''))
         && str(request.resource.data.get('desejos', ''), 0, 400);
@@ -61,8 +65,8 @@ service cloud.firestore {
     // Turma online: nomes (e casas de Hogwarts) das integrantes aprovadas e o link do Google Meet.
     // A administração atualiza sozinha ao aprovar/remover; as integrantes só leem.
     match /turma/publico {
-      allow read: if membro() || isAdmin();
-      allow write: if isAdmin() && request.resource.data.keys().hasOnly(['lista','meet','em'])
+      allow read: if membro() || gestao();
+      allow write: if gestao() && request.resource.data.keys().hasOnly(['lista','meet','em'])
         && request.resource.data.lista is list && request.resource.data.lista.size() <= 500
         && str(request.resource.data.get('meet', ''), 0, 200);
     }
@@ -70,13 +74,13 @@ service cloud.firestore {
     // ver na hora que o nome já existe e escolher outro. Não tem e-mail nem link do Meet.
     match /turma/nomes {
       allow read: if request.auth != null;
-      allow write: if isAdmin() && request.resource.data.keys().hasOnly(['chaves','em'])
+      allow write: if gestao() && request.resource.data.keys().hasOnly(['chaves','em'])
         && request.resource.data.chaves is list && request.resource.data.chaves.size() <= 500;
     }
     // Turma online: pedido de acesso feito com a conta Google (a administração aprova em /online/admin/acesso/)
     match /pedidosAcesso/{uid} {
-      allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
-      allow list: if isAdmin();
+      allow get: if request.auth != null && (request.auth.uid == uid || gestao());
+      allow list: if gestao();
       allow create: if request.auth != null && request.auth.uid == uid
         && request.auth.token.get('email', '') is string && request.auth.token.get('email', '') != ''
         && request.resource.data.keys().hasOnly(['email','nome','nomeCompleto','casa','desejos','em','ingresso'])
@@ -87,7 +91,7 @@ service cloud.firestore {
         && str(request.resource.data.get('desejos', ''), 0, 400)
         && request.resource.data.em == request.time;
       allow update: if false;
-      allow delete: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow delete: if gestao() || (request.auth != null && request.auth.uid == uid);
     }
 
     // Histórico pessoal de sprints ("Seus sprints"), guardado pelo nome escolhido:
