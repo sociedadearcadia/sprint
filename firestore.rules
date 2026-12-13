@@ -305,8 +305,9 @@ service cloud.firestore {
       match /progresso/{nome} {
         allow read: if membro() || isAdmin();
         allow create, update: if (membro() || isAdmin())
-          && request.resource.data.keys().hasOnly(['nome','pct','em','fim'])
+          && request.resource.data.keys().hasOnly(['nome','pct','em','fim','releitura'])
           && request.resource.data.get('fim', 'abandonei') in ['abandonei','nao-conclui']
+          && request.resource.data.get('releitura', false) is bool
           && str(request.resource.data.nome, 1, 30) && meuDoc()
           && request.resource.data.pct is int
           && request.resource.data.pct >= 0 && request.resource.data.pct <= 100
@@ -1617,7 +1618,8 @@ service cloud.firestore {
       match /progresso/{nome} {
         allow read: if membro() || gestao();
         allow create, update: if membro()
-          && request.resource.data.keys().hasOnly(['nome','pct','em'])
+          && request.resource.data.keys().hasOnly(['nome','pct','em','releitura'])
+          && request.resource.data.get('releitura', false) is bool
           && str(request.resource.data.nome, 1, 30) && meuDoc()
           && request.resource.data.pct is int
           && request.resource.data.pct >= 0 && request.resource.data.pct <= 100
